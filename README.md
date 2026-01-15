@@ -1,6 +1,6 @@
 # WebEngine - Yaznbook WebEngine HTML/CSS Rendering Engine
 
-A powerful, educational web rendering engine built in C++ that demonstrates modern web browser architecture. This engine parses HTML, applies CSS styles, and renders content in a visual format similar to browser developer tools.
+A powerful, educational web rendering engine built in C++ that demonstrates modern web browser architecture. This engine parses HTML, applies CSS styles, and renders content in a visual format similar to browser developer tools. MIT LICENSE
 
 ## 🌟 Features
 
