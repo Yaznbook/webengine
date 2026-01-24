@@ -121,12 +121,29 @@ void CssParser::applyRulesRecursive(Node* node, const std::vector<CssRule>& rule
         if (rule.matchesElement(node)) {
             for (const auto& prop : rule.properties) {
                 node->style.props[prop.first] = prop.second;
+                if (prop.first == "display") {
+                    applyDisplayProperty(node, prop.second);
+                }
             }
         }
     }
 
     // Recursively apply to children
-    for (auto* child : node->children) {
-        applyRulesRecursive(child, rules);
+    for (const auto& child : node->children) {
+        applyRulesRecursive(child.get(), rules);
+    }
+}
+
+void CssParser::applyDisplayProperty(Node* node, const std::string& displayValue) {
+    if (displayValue == "block") {
+        node->display_type = BLOCK;
+    } else if (displayValue == "inline") {
+        node->display_type = INLINE;
+    } else if (displayValue == "none") {
+        node->display_type = NONE;
+    }
+    // Default to BLOCK if not specified or invalid
+    else {
+        node->display_type = BLOCK;
     }
 }

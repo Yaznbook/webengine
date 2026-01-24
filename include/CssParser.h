@@ -2,6 +2,9 @@
 #pragma once
 #include "Node.h"
 #include "CssRule.h"
+#include <vector>
+#include <string>
+#include <map>
 
 class CssParser {
 public:
@@ -15,4 +18,5 @@ private:
     std::map<std::string, std::string> parseProperties(const std::string& propertyString);
     bool matchesSelector(const Node* element, const std::string& selector) const;
     void applyRulesRecursive(Node* node, const std::vector<CssRule>& rules);
+    void applyDisplayProperty(Node* node, const std::string& displayValue);
 };

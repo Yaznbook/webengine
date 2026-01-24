@@ -5,10 +5,10 @@
 #include <stack>
 #include <cctype>
 
-Node* HtmlParser::parse(const std::string& html) {
-    Node* root = new Node("document");
+std::unique_ptr<Node> HtmlParser::parse(const std::string& html) {
+    auto root = std::make_unique<Node>("document");
     std::stack<Node*> elementStack;
-    elementStack.push(root);
+    elementStack.push(root.get());
 
     size_t pos = 0;
     while (pos < html.length()) {
@@ -67,19 +67,19 @@ Node* HtmlParser::parse(const std::string& html) {
                         parseAttributes(attrString, attributes);
                     }
 
-                    // Create new node
-                    Node* newNode = new Node(tagName);
+                    // Create new node with smart pointer
+                    auto newNode = std::make_unique<Node>(tagName);
                     newNode->attributes = attributes;
+                    Node* newNodePtr = newNode.get();
 
-                    // Add to parent
+                    // Add to parent using safe method
                     if (!elementStack.empty()) {
-                        newNode->parent = elementStack.top();
-                        elementStack.top()->children.push_back(newNode);
+                        elementStack.top()->addChild(std::move(newNode));
                     }
 
                     // Push to stack unless self-closing
                     if (!selfClosing && !isSelfClosingTag(tagName)) {
-                        elementStack.push(newNode);
+                        elementStack.push(newNodePtr);
                     }
 
                     pos = endPos + 1;
@@ -96,12 +96,18 @@ Node* HtmlParser::parse(const std::string& html) {
             text.erase(std::find_if(text.rbegin(), text.rend(), [](int ch) { return !std::isspace(ch); }).base(), text.end());
 
             if (!text.empty() && !elementStack.empty()) {
-                // Create text node or add to current element
                 Node* current = elementStack.top();
-                if (!current->text.empty()) {
-                    current->text += " ";
+                
+                // Handle script tag content
+                if (current->tag == "script") {
+                    jsCode.push_back(text);
+                } else {
+                    // Create text node or add to current element
+                    if (!current->text.empty()) {
+                        current->text += " ";
+                    }
+                    current->text += text;
                 }
-                current->text += text;
             }
 
             pos = endPos;
