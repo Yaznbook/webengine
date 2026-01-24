@@ -8,5 +8,6 @@ bool CssRule::matchesElement(const Node* element) const {
             return true;
         }
     }
-    return false;
+    return false; 
 }
+ 
