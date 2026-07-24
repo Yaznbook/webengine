@@ -3,44 +3,105 @@
 #include "CssRule.h"
 #include <sstream>
 #include <algorithm>
+#include <cctype>
 
 void CssParser::apply(Node* root, const std::string& css) {
     auto rules = parse(css);
     applyRules(root, rules);
 }
 
-std::vector<CssRule> CssParser::parse(const std::string& css) {
-    std::vector<CssRule> rules;
-    std::stringstream ss(css);
-    std::string line;
-    std::string currentRule;
+namespace {
+std::string trimCss(const std::string& value) {
+    auto start = std::find_if(value.begin(), value.end(), [](unsigned char ch) { return !std::isspace(ch); });
+    if (start == value.end()) return "";
+    auto end = std::find_if(value.rbegin(), value.rend(), [](unsigned char ch) { return !std::isspace(ch); }).base();
+    return std::string(start, end);
+}
 
-    while (std::getline(ss, line)) {
-        // Remove comments
-        size_t commentPos = line.find("/*");
-        if (commentPos != std::string::npos) {
-            line = line.substr(0, commentPos);
+size_t findMatchingBrace(const std::string& text, size_t openBrace) {
+    int depth = 0;
+    for (size_t i = openBrace; i < text.size(); ++i) {
+        if (text[i] == '{') {
+            ++depth;
+        } else if (text[i] == '}') {
+            --depth;
+            if (depth == 0) return i;
         }
+    }
+    return std::string::npos;
+}
 
-        // Trim whitespace
-        line.erase(line.begin(), std::find_if(line.begin(), line.end(), [](int ch) { return !std::isspace(ch); }));
-        line.erase(std::find_if(line.rbegin(), line.rend(), [](int ch) { return !std::isspace(ch); }).base(), line.end());
+bool matchesMediaQuery(const std::string& query, int viewportWidth) {
+    std::string q = trimCss(query);
+    if (q.empty()) return true;
+    if (q.rfind("@media", 0) == 0) {
+        q = trimCss(q.substr(6));
+    }
 
-        if (line.empty()) continue;
-
-        currentRule += line;
-
-        // Check if rule is complete (ends with '}')
-        if (!currentRule.empty() && currentRule.back() == '}') {
-            CssRule rule;
-            parseRule(currentRule, rule);
-            if (!rule.selectors.empty()) {
-                rules.push_back(rule);
-            }
-            currentRule.clear();
+    if (q.find("max-width") != std::string::npos) {
+        size_t colon = q.find(':');
+        if (colon != std::string::npos) {
+            std::string value = trimCss(q.substr(colon + 1));
+            if (!value.empty() && value.back() == 'p') value.pop_back();
+            try { return viewportWidth <= std::stoi(value); } catch (...) { return true; }
         }
     }
 
+    if (q.find("min-width") != std::string::npos) {
+        size_t colon = q.find(':');
+        if (colon != std::string::npos) {
+            std::string value = trimCss(q.substr(colon + 1));
+            if (!value.empty() && value.back() == 'p') value.pop_back();
+            try { return viewportWidth >= std::stoi(value); } catch (...) { return true; }
+        }
+    }
+    return true;
+}
+
+}
+
+void CssParser::parseCssBlocksInternal(const std::string& text, std::vector<CssRule>& rules, int viewportWidth, const std::string& mediaQuery) {
+    std::string cleaned;
+    cleaned.reserve(text.size());
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text.compare(i, 2, "/*") == 0) {
+            size_t end = text.find("*/", i + 2);
+            if (end == std::string::npos) break;
+            i = end + 1;
+        } else {
+            cleaned.push_back(text[i]);
+        }
+    }
+
+    size_t pos = 0;
+    while (pos < cleaned.size()) {
+        size_t openBrace = cleaned.find('{', pos);
+        if (openBrace == std::string::npos) break;
+        size_t closeBrace = findMatchingBrace(cleaned, openBrace);
+        if (closeBrace == std::string::npos) break;
+
+        std::string blockText = trimCss(cleaned.substr(pos, openBrace - pos));
+        std::string body = cleaned.substr(openBrace + 1, closeBrace - openBrace - 1);
+        if (blockText.rfind("@media", 0) == 0) {
+            std::string query = blockText.substr(6);
+            if (matchesMediaQuery(query, viewportWidth)) {
+                parseCssBlocksInternal(body, rules, viewportWidth, query);
+            }
+        } else if (!blockText.empty()) {
+            CssRule rule;
+            rule.selectors = parseSelectors(blockText);
+            rule.properties = parseProperties(body);
+            if (!rule.selectors.empty()) {
+                rules.push_back(rule);
+            }
+        }
+        pos = closeBrace + 1;
+    }
+}
+
+std::vector<CssRule> CssParser::parse(const std::string& css) {
+    std::vector<CssRule> rules;
+    parseCssBlocksInternal(css, rules, 900);
     return rules;
 }
 
@@ -86,18 +147,17 @@ std::map<std::string, std::string> CssParser::parseProperties(const std::string&
     while (std::getline(ss, property, ';')) {
         size_t colonPos = property.find(':');
         if (colonPos != std::string::npos) {
-            std::string name = property.substr(0, colonPos);
-            std::string value = property.substr(colonPos + 1);
-
-            // Trim whitespace
-            name.erase(name.begin(), std::find_if(name.begin(), name.end(), [](int ch) { return !std::isspace(ch); }));
-            name.erase(std::find_if(name.rbegin(), name.rend(), [](int ch) { return !std::isspace(ch); }).base(), name.end());
-
-            value.erase(value.begin(), std::find_if(value.begin(), value.end(), [](int ch) { return !std::isspace(ch); }));
-            value.erase(std::find_if(value.rbegin(), value.rend(), [](int ch) { return !std::isspace(ch); }).base(), value.end());
+            std::string name = trimCss(property.substr(0, colonPos));
+            std::string value = trimCss(property.substr(colonPos + 1));
 
             if (!name.empty() && !value.empty()) {
                 properties[name] = value;
+                if (name == "background") {
+                    properties["background-color"] = value;
+                }
+                if (name == "border") {
+                    properties["border-width"] = value;
+                }
             }
         }
     }
@@ -123,6 +183,25 @@ void CssParser::applyRulesRecursive(Node* node, const std::vector<CssRule>& rule
                 node->style.props[prop.first] = prop.second;
                 if (prop.first == "display") {
                     applyDisplayProperty(node, prop.second);
+                }
+            }
+        }
+    }
+
+    // Inline styles from HTML attributes should override CSS rules.
+    if (node->hasAttribute("style")) {
+        std::stringstream styleStream(node->getAttribute("style"));
+        std::string declaration;
+        while (std::getline(styleStream, declaration, ';')) {
+            std::size_t colonPos = declaration.find(':');
+            if (colonPos != std::string::npos) {
+                std::string propName = trimCss(declaration.substr(0, colonPos));
+                std::string propValue = trimCss(declaration.substr(colonPos + 1));
+                if (!propName.empty() && !propValue.empty()) {
+                    node->style.props[propName] = propValue;
+                    if (propName == "display") {
+                        applyDisplayProperty(node, propValue);
+                    }
                 }
             }
         }

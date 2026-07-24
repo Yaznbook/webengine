@@ -47,6 +47,9 @@ struct Node {
 
     std::string getId() const { return getAttribute("id"); }
     std::string getClass() const { return getAttribute("class"); }
+    std::vector<std::string> getClasses() const;
+    bool hasClass(const std::string& className) const;
+    std::string getDisplayText() const;
 
     // Check if node matches CSS selector
     bool matchesSelector(const std::string& selector) const;

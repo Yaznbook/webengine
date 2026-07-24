@@ -4,9 +4,26 @@
 #include <sstream>
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <set>
 
 JsEngine::JsEngine(Node* documentRoot) : documentRoot(documentRoot) {
     setupDOMAPI();
+}
+
+std::string js_fetch_url_content(const std::string& url) {
+    std::string command = "curl -L --max-time 12 --silent --show-error '" + url + "'";
+    FILE* pipe = popen(command.c_str(), "r");
+    if (!pipe) return "";
+    std::string output;
+    char buffer[4096];
+    while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
+        output += buffer;
+    }
+    const int exit_code = pclose(pipe);
+    if (exit_code != 0) return "";
+    return output;
 }
 
 void JsEngine::setupDOMAPI() {
@@ -34,6 +51,12 @@ void JsEngine::setupDOMAPI() {
     functions["createElement"] = [this](const std::vector<std::string>& args) {
         dom_createElement(args);
     };
+    functions["fetch"] = [this](const std::vector<std::string>& args) {
+        (void)dom_fetch(args);
+    };
+    functions["alert"] = [this](const std::vector<std::string>& args) {
+        dom_alert(args);
+    };
 }
 
 void JsEngine::execute(const std::string& code) {
@@ -57,22 +80,34 @@ void JsEngine::executeStatement(const std::string& statement) {
     std::string stmt = trim(statement);
     if (stmt.empty()) return;
 
-    // Variable assignment: var x = value or x = value
     size_t eqPos = stmt.find('=');
-    if (eqPos != std::string::npos) {
+    if (eqPos != std::string::npos && stmt.find("==") == std::string::npos) {
         std::string left = trim(stmt.substr(0, eqPos));
         std::string right = trim(stmt.substr(eqPos + 1));
 
-        // Remove 'var' or 'let' keyword
         if (left.substr(0, 4) == "var ") {
             left = trim(left.substr(4));
         } else if (left.substr(0, 4) == "let ") {
             left = trim(left.substr(4));
         }
 
-        // Check if right side is a function call
+        if (left == "document.title" || left == "window.title") {
+            dom_setTitle({unquote(right)});
+            return;
+        }
+
+        size_t dotPos = left.find('.');
+        if (dotPos != std::string::npos) {
+            std::string objectName = trim(left.substr(0, dotPos));
+            std::string propertyName = trim(left.substr(dotPos + 1));
+            Node* element = findElementByVarName(objectName);
+            if (element && (propertyName == "innerText" || propertyName == "textContent")) {
+                element->text = unquote(right);
+                return;
+            }
+        }
+
         if (right.find('(') != std::string::npos && right.find(')') != std::string::npos) {
-            // Execute the function call and store result
             size_t parenPos = right.find('(');
             size_t endParen = right.rfind(')');
             std::string funcName = trim(right.substr(0, parenPos));
@@ -88,15 +123,20 @@ void JsEngine::executeStatement(const std::string& statement) {
                 }
             }
 
-            // Execute function call
             if (funcName == "document.getElementById") {
                 if (args.size() >= 1) {
                     std::string id = args[0];
                     Node* element = findElementById(documentRoot, id);
                     if (element) {
-                        variables[left] = id; // Store element ID
+                        variables[left] = id;
                     }
                 }
+            } else if (funcName == "fetch") {
+                variables[left] = dom_fetch(args);
+            } else if (funcName == "alert") {
+                dom_alert(args);
+            } else if (funcName == "new WebSocket") {
+                variables[left] = right;
             }
         } else {
             variables[left] = unquote(right);
@@ -104,7 +144,6 @@ void JsEngine::executeStatement(const std::string& statement) {
         return;
     }
 
-    // Function call
     size_t parenPos = stmt.find('(');
     if (parenPos != std::string::npos) {
         size_t endParen = stmt.rfind(')');
@@ -112,7 +151,6 @@ void JsEngine::executeStatement(const std::string& statement) {
             std::string funcName = trim(stmt.substr(0, parenPos));
             std::string argsStr = stmt.substr(parenPos + 1, endParen - parenPos - 1);
 
-            // Parse arguments
             std::vector<std::string> args;
             std::stringstream argStream(argsStr);
             std::string arg;
@@ -124,7 +162,6 @@ void JsEngine::executeStatement(const std::string& statement) {
             }
 
             executeFunctionCall(funcName, args);
-            return;
         }
     }
 }
@@ -170,6 +207,9 @@ void JsEngine::executeFunctionCall(const std::string& funcName, const std::vecto
                     dom_appendChild({element->getId(), args[0]});
                 } else if (methodName == "removeChild" && args.size() >= 1) {
                     dom_removeChild({element->getId(), args[0]});
+                } else if ((methodName == "setText" || methodName == "setInnerText" || methodName == "setTextContent") && args.size() >= 1) {
+                    element->text = args[0];
+                    std::cout << "[JS] Set text on element '" << element->getId() << "'" << std::endl;
                 }
             }
         }
@@ -231,6 +271,31 @@ void JsEngine::dom_console_log(const std::vector<std::string>& args) {
     std::cout << std::endl;
 }
 
+void JsEngine::dom_setTitle(const std::vector<std::string>& args) {
+    if (args.empty()) return;
+    std::string title = args[0];
+    Node* titleNode = findFirstNodeByTag(documentRoot, "title");
+    if (titleNode) {
+        titleNode->text = title;
+    }
+    variables["__documentTitle"] = title;
+    std::cout << "[JS] Document title set to '" << title << "'" << std::endl;
+}
+
+void JsEngine::dom_alert(const std::vector<std::string>& args) {
+    std::string message = args.empty() ? "" : args[0];
+    std::cout << "[JS] Alert: " << message << std::endl;
+}
+
+std::string JsEngine::dom_fetch(const std::vector<std::string>& args) {
+    if (args.empty()) return "";
+    std::string url = args[0];
+    std::string content = js_fetch_url_content(url);
+    std::cout << "[JS] Fetched " << url << std::endl;
+    variables["__lastFetchResult"] = content;
+    return content;
+}
+
 void JsEngine::dom_createElement(const std::vector<std::string>& args) {
     if (args.size() >= 1) {
         std::string tagName = args[0];
@@ -288,6 +353,16 @@ void JsEngine::dom_createTextNode(const std::vector<std::string>& args) {
             variables["__lastCreatedTextNode"] = textContent;
         }
     }
+}
+
+Node* JsEngine::findFirstNodeByTag(Node* root, const std::string& tagName) {
+    if (!root) return nullptr;
+    if (root->tag == tagName) return root;
+    for (const auto& child : root->children) {
+        Node* result = findFirstNodeByTag(child.get(), tagName);
+        if (result) return result;
+    }
+    return nullptr;
 }
 
 Node* JsEngine::findElementById(Node* root, const std::string& id) {

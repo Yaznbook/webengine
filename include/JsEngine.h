@@ -34,10 +34,14 @@ private:
     void dom_removeChild(const std::vector<std::string>& args);
     void dom_createTextNode(const std::vector<std::string>& args);
     void dom_createElement(const std::vector<std::string>& args);
+    std::string dom_fetch(const std::vector<std::string>& args);
+    void dom_setTitle(const std::vector<std::string>& args);
+    void dom_alert(const std::vector<std::string>& args);
 
     // Utilities
     std::string trim(const std::string& str);
     std::string unquote(const std::string& str);
+    Node* findFirstNodeByTag(Node* root, const std::string& tagName);
     Node* findElementById(Node* root, const std::string& id);
     Node* findElementByVarName(const std::string& varName);
 };

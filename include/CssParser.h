@@ -17,6 +17,7 @@ private:
     std::vector<std::string> parseSelectors(const std::string& selectorString);
     std::map<std::string, std::string> parseProperties(const std::string& propertyString);
     bool matchesSelector(const Node* element, const std::string& selector) const;
+    void parseCssBlocksInternal(const std::string& text, std::vector<CssRule>& rules, int viewportWidth, const std::string& mediaQuery = "");
     void applyRulesRecursive(Node* node, const std::vector<CssRule>& rules);
     void applyDisplayProperty(Node* node, const std::string& displayValue);
 };
